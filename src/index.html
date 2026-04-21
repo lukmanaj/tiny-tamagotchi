@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tiny Tamagotchi</title>
+<style>
+  /* ── Reset & Base ────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --card: #0f3460;
+    --accent: #e94560;
+    --text: #eaeaea;
+    --text-muted: #9a9ab0;
+    --green: #4CAF50;
+    --amber: #FF9800;
+    --red: #F44336;
+    --radius: 12px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.4);
+  }
+
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  /* ── Layout ──────────────────────────────────────────────── */
+  #app { width: 100%; max-width: 420px; }
+
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 24px;
+    margin-bottom: 16px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 2px;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+
+  #pet-name-display {
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 16px;
+    min-height: 1.2em;
+  }
+
+  /* ── Name Screen ─────────────────────────────────────────── */
+  #name-screen {
+    text-align: center;
+  }
+
+  #name-screen p {
+    color: var(--text-muted);
+    margin-bottom: 16px;
+    font-size: 0.95rem;
+  }
+
+  #name-input {
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(255,255,255,0.07);
+    color: var(--text);
+    font-size: 1rem;
+    margin-bottom: 12px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  #name-input:focus { border-color: var(--accent); }
+
+  /* ── Pet Display ─────────────────────────────────────────── */
+  #pet-container {
+    position: relative;
+    text-align: center;
+    margin-bottom: 8px;
+  }
+
+  #pet-sprite {
+    font-size: 5rem;
+    line-height: 1;
+    display: inline-block;
+    transition: filter 0.5s, opacity 0.5s;
+    user-select: none;
+  }
+
+  /* State visuals driven by data-state attribute */
+  [data-state="normal"] #pet-sprite {
+    filter: none;
+    opacity: 1;
+    animation: none;
+  }
+
+  [data-state="sick"] #pet-sprite {
+    filter: grayscale(60%) sepia(40%) hue-rotate(330deg);
+    opacity: 0.65;
+    animation: sickPulse 1.8s ease-in-out infinite;
+  }
+
+  [data-state="evolved"] #pet-sprite {
+    filter: drop-shadow(0 0 12px gold) drop-shadow(0 0 24px #ffe066);
+    opacity: 1;
+    animation: evolvedGlow 2s ease-in-out infinite;
+  }
+
+  @keyframes sickPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(0.93); }
+  }
+
+  @keyframes evolvedGlow {
+    0%, 100% { filter: drop-shadow(0 0 8px gold) drop-shadow(0 0 20px #ffe066); transform: scale(1); }
+    50% { filter: drop-shadow(0 0 18px gold) drop-shadow(0 0 36px #ffcc00); transform: scale(1.06); }
+  }
+
+  @keyframes sparkle {
+    0% { transform: scale(0) rotate(0deg); opacity: 1; }
+    100% { transform: scale(1.5) rotate(180deg); opacity: 0; }
+  }
+
+  .sparkle-particle {
+    position: absolute;
+    font-size: 1.2rem;
+    pointer-events: none;
+    animation: sparkle 0.8s ease-out forwards;
+  }
+
+  /* ── Reaction Text ───────────────────────────────────────── */
+  #reaction {
+    height: 28px;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 600;
+    color: #ffe066;
+    opacity: 0;
+    transition: opacity 0.4s;
+    margin-bottom: 4px;
+  }
+
+  #reaction.visible { opacity: 1; }
+
+  /* ── Status Message ──────────────────────────────────────── */
+  #status-msg {
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    min-height: 1.3em;
+    margin-bottom: 4px;
+    transition: color 0.3s;
+  }
+
+  #status-msg.alert { color: var(--red); font-weight: 600; }
+  #status-msg.success { color: var(--green); font-weight: 600; }
+  #status-msg.celebrate { color: #ffe066; font-weight: 700; font-size: 1rem; }
+
+  /* ── Stat Bars ───────────────────────────────────────────── */
+  .stat-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .stat-label {
+    width: 72px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
+  }
+
+  .stat-track {
+    flex: 1;
+    height: 10px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+
+  .stat-fill {
+    height: 100%;
+    border-radius: 5px;
+    transition: width 0.4s ease, background-color 0.4s;
+  }
+
+  .stat-value {
+    width: 28px;
+    text-align: right;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+
+  /* ── Buttons ─────────────────────────────────────────────── */
+  .btn-group {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    flex: 1;
+    min-width: 80px;
+    padding: 10px 8px;
+    border-radius: 8px;
+    border: none;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.2s, background 0.2s;
+    background: var(--card);
+    color: var(--text);
+  }
+
+  .btn:hover:not(:disabled) { transform: translateY(-2px); background: #1a4a80; }
+  .btn:active:not(:disabled) { transform: translateY(0); }
+
+  .btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    width: 100%;
+  }
+
+  .btn-primary:hover { background: #c73651; }
+
+  #btn-medicine {
+    background: #6a4c93;
+    width: 100%;
+    display: none;
+  }
+
+  #btn-medicine:hover { background: #7d5aad; }
+  #btn-medicine.visible { display: block; }
+
+  /* ── State Badge ─────────────────────────────────────────── */
+  #state-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  [data-state="normal"] #state-badge { background: rgba(76,175,80,0.2); color: #4CAF50; }
+  [data-state="sick"]   #state-badge { background: rgba(244,67,54,0.2); color: #F44336; }
+  [data-state="evolved"] #state-badge { background: rgba(255,224,102,0.2); color: #ffe066; }
+
+  /* ── Footer ──────────────────────────────────────────────── */
+  #footer {
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    opacity: 0.5;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- NAME SCREEN -->
+  <div id="name-screen" class="card" style="display:none;">
+    <h1>🐣 Tamagotchi</h1>
+    <p>Your new companion has arrived.<br>What will you name them?</p>
+    <input id="name-input" type="text" maxlength="20" placeholder="Enter a name…" autocomplete="off">
+    <button class="btn btn-primary" onclick="submitName()">Begin ✨</button>
+  </div>
+
+  <!-- MAIN GAME -->
+  <div id="game-screen" class="card" style="display:none;">
+    <h1>🐣 Tamagotchi</h1>
+    <div id="pet-name-display"></div>
+
+    <!-- Pet area -->
+    <div id="pet-container" data-state="normal">
+      <div id="state-badge">Normal</div><br>
+      <div id="pet-sprite">🐣</div>
+      <div id="reaction"></div>
+    </div>
+
+    <div id="status-msg"></div>
+
+    <!-- Stats -->
+    <div style="margin-top: 12px;">
+      <div class="stat-row">
+        <span class="stat-label">🍖 Hunger</span>
+        <div class="stat-track"><div class="stat-fill" id="bar-hunger"></div></div>
+        <span class="stat-value" id="val-hunger">75</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">🎾 Happy</span>
+        <div class="stat-track"><div class="stat-fill" id="bar-happiness"></div></div>
+        <span class="stat-value" id="val-happiness">75</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">💤 Energy</span>
+        <div class="stat-track"><div class="stat-fill" id="bar-energy"></div></div>
+        <span class="stat-value" id="val-energy">75</span>
+      </div>
+    </div>
+
+    <!-- Care buttons -->
+    <div class="btn-group" id="care-buttons">
+      <button class="btn" id="btn-feed"  onclick="applyAction('feed')">Feed 🍖</button>
+      <button class="btn" id="btn-play"  onclick="applyAction('play')">Play 🎾</button>
+      <button class="btn" id="btn-rest"  onclick="applyAction('rest')">Rest 💤</button>
+    </div>
+
+    <!-- Medicine button (Sick only) -->
+    <div style="margin-top: 10px;">
+      <button class="btn" id="btn-medicine" onclick="applyAction('medicine')">Give Medicine 💊</button>
+    </div>
+  </div>
+
+  <div id="footer">Tiny Tamagotchi · SDD Challenge 2026</div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+//  CONSTANTS  (per spec)
+// ═══════════════════════════════════════════════════════════════════
+const STORAGE_KEY        = 'tamagotchi_state';
+const TICK_NORMAL_MS     = 5000;
+const TICK_SICK_MS       = 3000;
+const MAX_CATCH_UP_TICKS = 720;
+const EVOLUTION_HOLD_MS  = 60000;
+const EVOLUTION_THRESHOLD= 80;
+const RECOVERY_THRESHOLD = 10;
+
+const DECAY_NORMAL = { hunger: 3, happiness: 2, energy: 1 };
+const DECAY_SICK   = { hunger: 5, happiness: 3, energy: 2 };
+
+const ACTION_AMOUNTS = { feed: 20, play: 15, rest: 25, medicine: 10 };
+const ACTION_STATS   = { feed: 'hunger', play: 'happiness', rest: 'energy' };
+const REACTION_TEXT  = { feed: 'Yum!', play: 'Wheee!', rest: 'Zzz…' };
+
+// ═══════════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════════
+let state = {
+  pet: {
+    name: '',
+    hunger:     75,
+    happiness:  75,
+    energy:     75,
+    currentState:   'normal',  // "normal" | "sick" | "evolved"
+    evolutionTimer: null,
+  },
+  tick: {
+    intervalId: null,
+    lastTick:   null,
+  }
+};
+
+// Session-only variables (REQ-PE-001 — NOT persisted to localStorage)
+let session = {
+  actionCount:    0,
+  nightOwlShown:  false,
+  lastButton:     null,
+  consecutiveCount: 0,
+  recoveryCount:  0,
+};
+
+// ═══════════════════════════════════════════════════════════════════
+//  PERSISTENCE
+// ═══════════════════════════════════════════════════════════════════
+function saveState() {
+  // session vars are intentionally excluded (REQ-PE-010)
+  const toSave = {
+    pet: {
+      name:          state.pet.name,
+      hunger:        state.pet.hunger,
+      happiness:     state.pet.happiness,
+      energy:        state.pet.energy,
+      currentState:  state.pet.currentState,
+      evolutionTimer: state.pet.evolutionTimer,
+    },
+    tick: {
+      lastTick: state.tick.lastTick,
+    }
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+  } catch(e) { /* storage unavailable — continue without persistence */ }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    // Validate required fields (REQ-LV-010)
+    if (!parsed.pet || typeof parsed.pet.name !== 'string' ||
+        typeof parsed.pet.hunger !== 'number' ||
+        typeof parsed.pet.happiness !== 'number' ||
+        typeof parsed.pet.energy !== 'number' ||
+        !['normal','sick','evolved'].includes(parsed.pet.currentState) ||
+        typeof parsed.tick.lastTick !== 'number') {
+      localStorage.removeItem(STORAGE_KEY);
+      return false;
+    }
+    // Validate ranges (REQ-LV-015)
+    const { hunger, happiness, energy } = parsed.pet;
+    if (hunger < 0 || hunger > 100 || happiness < 0 || happiness > 100 || energy < 0 || energy > 100) {
+      localStorage.removeItem(STORAGE_KEY);
+      return false;
+    }
+    state.pet = parsed.pet;
+    state.tick.lastTick = parsed.tick.lastTick;
+    return true;
+  } catch(e) {
+    localStorage.removeItem(STORAGE_KEY);
+    return false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  TICK ENGINE
+// ═══════════════════════════════════════════════════════════════════
+function getTickInterval() {
+  return state.pet.currentState === 'sick' ? TICK_SICK_MS : TICK_NORMAL_MS;
+}
+
+function getDecayRates() {
+  return state.pet.currentState === 'sick' ? DECAY_SICK : DECAY_NORMAL;
+}
+
+function applyDecayOnce() {
+  const rates = getDecayRates();
+  state.pet.hunger    = Math.max(0, state.pet.hunger    - rates.hunger);
+  state.pet.happiness = Math.max(0, state.pet.happiness - rates.happiness);
+  state.pet.energy    = Math.max(0, state.pet.energy    - rates.energy);
+}
+
+function applyCatchUpTicks() {
+  if (!state.tick.lastTick) return;
+  const elapsed = Date.now() - state.tick.lastTick;
+  const interval = getTickInterval();
+  let missed = Math.floor(elapsed / interval);
+  missed = Math.min(missed, MAX_CATCH_UP_TICKS);  // REQ-LV-011
+  for (let i = 0; i < missed; i++) {
+    applyDecayOnce();
+  }
+  if (missed > 0) {
+    state.tick.lastTick = Date.now();
+    saveState();
+  }
+}
+
+function tick() {
+  applyDecayOnce();
+  state.tick.lastTick = Date.now();    // REQ-LV-014
+  saveState();                          // REQ-LV-009
+  renderAll();
+  evaluateState();
+}
+
+function startTickLoop() {
+  if (state.tick.intervalId !== null) {
+    clearInterval(state.tick.intervalId);
+  }
+  state.tick.intervalId = setInterval(tick, getTickInterval());
+}
+
+function restartTickLoop() {
+  clearInterval(state.tick.intervalId);
+  state.tick.intervalId = setInterval(tick, getTickInterval());
+}
+
+// Tab restore (REQ-LV-012)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.pet.name) {
+    clearInterval(state.tick.intervalId);
+    applyCatchUpTicks();
+    renderAll();
+    evaluateState();
+    startTickLoop();
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════
+//  RENDERING
+// ═══════════════════════════════════════════════════════════════════
+function statColour(v) {
+  if (v > 50) return '#4CAF50';
+  if (v > 25) return '#FF9800';
+  return '#F44336';
+}
+
+function renderStats() {
+  const stats = ['hunger', 'happiness', 'energy'];
+  stats.forEach(s => {
+    const v = state.pet[s];
+    const bar = document.getElementById('bar-' + s);
+    const val = document.getElementById('val-' + s);
+    if (bar) {
+      bar.style.width = v + '%';
+      bar.style.backgroundColor = statColour(v);
+    }
+    if (val) val.textContent = v;
+  });
+}
+
+function renderPetState() {
+  const container = document.getElementById('pet-container');
+  const badge = document.getElementById('state-badge');
+  const sprite = document.getElementById('pet-sprite');
+  if (!container) return;
+
+  const s = state.pet.currentState;
+  container.setAttribute('data-state', s);
+
+  if (s === 'normal')  { badge.textContent = 'Normal';  sprite.textContent = '🐣'; }
+  if (s === 'sick')    { badge.textContent = 'Sick';    sprite.textContent = '🤒'; }
+  if (s === 'evolved') { badge.textContent = 'Evolved'; sprite.textContent = '🌟'; }
+}
+
+function renderButtons() {
+  const isSick = state.pet.currentState === 'sick';
+  ['btn-feed','btn-play','btn-rest'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = isSick;
+  });
+  const med = document.getElementById('btn-medicine');
+  if (med) {
+    if (isSick) { med.classList.add('visible'); med.disabled = false; }
+    else        { med.classList.remove('visible'); med.disabled = true; }
+  }
+}
+
+function renderAll() {
+  renderStats();
+  renderPetState();
+  renderButtons();
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  REACTION TEXT (REQ-CL-008)
+// ═══════════════════════════════════════════════════════════════════
+let reactionTimer = null;
+let reactionSecondTimer = null;
+
+function showReaction(text, durationMs, secondText) {
+  const el = document.getElementById('reaction');
+  if (!el) return;
+  clearTimeout(reactionTimer);
+  clearTimeout(reactionSecondTimer);
+  el.textContent = text;
+  el.classList.add('visible');
+  if (secondText) {
+    // EE-003: show second text after first fades (REQ-PE-011)
+    reactionTimer = setTimeout(() => {
+      el.textContent = secondText;
+      reactionSecondTimer = setTimeout(() => el.classList.remove('visible'), 1500);
+    }, durationMs);
+  } else {
+    reactionTimer = setTimeout(() => el.classList.remove('visible'), durationMs);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  STATUS MESSAGE
+// ═══════════════════════════════════════════════════════════════════
+let statusTimer = null;
+function showStatus(text, type) {
+  const el = document.getElementById('status-msg');
+  if (!el) return;
+  clearTimeout(statusTimer);
+  el.textContent = text;
+  el.className = type || '';
+  statusTimer = setTimeout(() => { el.textContent = ''; el.className = ''; }, 4000);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  STATE MACHINE  (REQ-DS-016)
+// ═══════════════════════════════════════════════════════════════════
+let sickEntryMessageShown = false;
+
+function enterSick() {
+  state.pet.currentState = 'sick';
+  state.pet.evolutionTimer = null;
+  restartTickLoop();         // REQ-DS-003 — clear and restart at 3000ms
+  renderAll();
+  if (!sickEntryMessageShown) {
+    showStatus(`${state.pet.name} is sick! Use Medicine to recover.`, 'alert');
+    sickEntryMessageShown = true;
+  }
+  saveState();
+}
+
+function exitSick() {
+  state.pet.currentState = 'normal';
+  sickEntryMessageShown = false;
+  restartTickLoop();         // REQ-DS-003 — restart at 5000ms
+  renderAll();
+  session.recoveryCount++;
+
+  // REQ-PE-006 — EE-005 Stoic
+  if (session.recoveryCount >= 2) {
+    showStatus(`${state.pet.name} is tougher than ever. 💪`, 'success');
+  } else {
+    showStatus(`${state.pet.name} is feeling better!`, 'success');
+  }
+  saveState();
+}
+
+function enterEvolved() {
+  state.pet.currentState = 'evolved';
+  state.pet.evolutionTimer = null;
+  renderAll();
+  showStatus(`✨ ${state.pet.name} has evolved! ✨`, 'celebrate');
+  triggerSparkles();
+  saveState();
+}
+
+function exitEvolved() {
+  state.pet.currentState = 'normal';
+  renderAll();
+  showStatus(`${state.pet.name} returned to normal. Keep up the care!`, '');
+  saveState();
+}
+
+function evaluateState() {
+  const { hunger, happiness, energy, currentState } = state.pet;
+
+  // Any stat at 0 → Sick (from any state) (REQ-DS-002, REQ-DS-013)
+  if (currentState !== 'sick' && (hunger === 0 || happiness === 0 || energy === 0)) {
+    enterSick();
+    return;
+  }
+
+  // In Sick: check recovery (REQ-DS-006)
+  if (currentState === 'sick') {
+    if (hunger >= RECOVERY_THRESHOLD && happiness >= RECOVERY_THRESHOLD && energy >= RECOVERY_THRESHOLD) {
+      exitSick();
+    }
+    return; // REQ-DS-014 — no evolution check while sick
+  }
+
+  // Evolved: check de-evolution (REQ-DS-012)
+  if (currentState === 'evolved') {
+    if (hunger < EVOLUTION_THRESHOLD || happiness < EVOLUTION_THRESHOLD || energy < EVOLUTION_THRESHOLD) {
+      exitEvolved();
+    }
+    return;
+  }
+
+  // Normal: check evolution progress (REQ-DS-009, REQ-DS-010)
+  if (currentState === 'normal') {
+    if (hunger >= EVOLUTION_THRESHOLD && happiness >= EVOLUTION_THRESHOLD && energy >= EVOLUTION_THRESHOLD) {
+      if (state.pet.evolutionTimer === null) {
+        state.pet.evolutionTimer = Date.now();
+      } else if (Date.now() - state.pet.evolutionTimer >= EVOLUTION_HOLD_MS) {
+        enterEvolved();
+        return;
+      }
+    } else {
+      state.pet.evolutionTimer = null; // REQ-DS-010
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  EASTER EGGS — PRIORITY LOGIC  (REQ-PE-007)
+// ═══════════════════════════════════════════════════════════════════
+function resolveReaction(action) {
+  const normalText = REACTION_TEXT[action];
+  if (!normalText) return null; // medicine has no reaction text
+
+  // Always increment before any early return (REQ-PE-004)
+  session.actionCount++;
+
+  // Priority 1 — EE-001 Overfeeder (REQ-PE-002)
+  if (action === 'feed' && state.pet.hunger === 100) {
+    return { text: "I'm stuffed! 🤢", duration: 2000, second: null };
+  }
+
+  // Priority 2 — EE-004 Hypnotist (REQ-PE-005)
+  const btnId = 'btn-' + action;
+  if (session.lastButton === btnId) {
+    session.consecutiveCount++;
+  } else {
+    session.lastButton = btnId;
+    session.consecutiveCount = 1;
+  }
+  if (session.consecutiveCount === 5) {
+    session.consecutiveCount = 1; // reset to 1 (not 0)
+    return { text: "Okay, okay, I get it! 😵", duration: 1500, second: null };
+  }
+
+  // Priority 3 — EE-002 Night Owl (REQ-PE-003)
+  const hour = new Date().getHours();
+  if ((hour >= 23 || hour <= 4) && !session.nightOwlShown) {
+    session.nightOwlShown = true;
+    return { text: "You're up late… 🌙", duration: 1500, second: null };
+  }
+
+  // Priority 4 — EE-003 Marathon Caretaker (REQ-PE-004)
+  if (session.actionCount === 20) {
+    return { text: "Wow, you really care! 🥺", duration: 1500, second: normalText };
+  }
+
+  // Priority 5 — Normal reaction
+  return { text: normalText, duration: 1500, second: null };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  CARE ACTIONS
+// ═══════════════════════════════════════════════════════════════════
+function applyAction(action) {
+  const isSick = state.pet.currentState === 'sick';
+
+  // Non-medicine actions blocked during Sick (REQ-CL-005)
+  if (isSick && action !== 'medicine') return;
+
+  if (action === 'medicine') {
+    // Medicine raises all three stats (REQ-DS-005)
+    state.pet.hunger    = Math.min(100, state.pet.hunger    + ACTION_AMOUNTS.medicine);
+    state.pet.happiness = Math.min(100, state.pet.happiness + ACTION_AMOUNTS.medicine);
+    state.pet.energy    = Math.min(100, state.pet.energy    + ACTION_AMOUNTS.medicine);
+  } else {
+    // Feed / Play / Rest — each affects exactly one stat (REQ-CL-010)
+    const stat = ACTION_STATS[action];
+    state.pet[stat] = Math.min(100, state.pet[stat] + ACTION_AMOUNTS[action]);
+
+    // Resolve Easter egg reaction (REQ-PE-007)
+    const r = resolveReaction(action);
+    if (r) showReaction(r.text, r.duration, r.second);
+  }
+
+  renderAll();          // REQ-CL-002 — within 200ms (sync call)
+  saveState();          // REQ-CL-009
+  evaluateState();      // REQ-DS-016
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  SPARKLE EFFECT (Evolved state)
+// ═══════════════════════════════════════════════════════════════════
+function triggerSparkles() {
+  const container = document.getElementById('pet-container');
+  if (!container) return;
+  const sparks = ['✨','⭐','💫','🌟'];
+  for (let i = 0; i < 6; i++) {
+    setTimeout(() => {
+      const s = document.createElement('span');
+      s.className = 'sparkle-particle';
+      s.textContent = sparks[i % sparks.length];
+      s.style.left = (20 + Math.random() * 60) + '%';
+      s.style.top  = (10 + Math.random() * 50) + '%';
+      s.style.animationDelay = (Math.random() * 0.3) + 's';
+      container.appendChild(s);
+      setTimeout(() => s.remove(), 1200);
+    }, i * 120);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  NAME SCREEN
+// ═══════════════════════════════════════════════════════════════════
+function submitName() {
+  const input = document.getElementById('name-input');
+  const name = input ? input.value.trim() : '';
+  if (!name) return;
+
+  state.pet.name = name;
+  state.pet.hunger     = 75;  // REQ-LV-001
+  state.pet.happiness  = 75;
+  state.pet.energy     = 75;
+  state.pet.currentState   = 'normal';
+  state.pet.evolutionTimer = null;
+  state.tick.lastTick  = Date.now();  // REQ-LV-014
+
+  saveState();
+  showGameScreen();
+
+  // Tick loop starts AFTER name is confirmed (REQ-LV-002)
+  startTickLoop();
+}
+
+// Enter on name input
+document.addEventListener('DOMContentLoaded', () => {
+  const input = document.getElementById('name-input');
+  if (input) input.addEventListener('keydown', e => { if (e.key === 'Enter') submitName(); });
+});
+
+// ═══════════════════════════════════════════════════════════════════
+//  SCREEN MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════
+function showGameScreen() {
+  document.getElementById('name-screen').style.display = 'none';
+  document.getElementById('game-screen').style.display = 'block';
+  document.getElementById('pet-name-display').textContent = state.pet.name + "'s adventure";
+  renderAll();
+}
+
+function showNameScreen() {
+  document.getElementById('name-screen').style.display = 'block';
+  document.getElementById('game-screen').style.display = 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════════
+(function init() {
+  const hasState = loadState();
+
+  if (hasState && state.pet.name) {
+    // Returning visit
+    applyCatchUpTicks();    // REQ-LV-011
+    showGameScreen();
+    evaluateState();
+    startTickLoop();        // REQ-LV-002 — tick starts only after name confirmed
+  } else {
+    // First visit (REQ-LV-001, REQ-LV-002)
+    showNameScreen();
+  }
+})();
+</script>
+<script src="tests.js"></script>
+</body>
+</html>
